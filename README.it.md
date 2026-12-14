@@ -10,7 +10,7 @@ Supporta esportazione in formato standard **GFM** o ottimizzata per **Obsidian**
 
 ---
 
-## 📁 Struttura della Cartella
+## Struttura della Cartella
 
 ```text
 Converter/
@@ -25,14 +25,14 @@ Converter/
 
 ---
 
-## ⚙️ Prerequisiti
+##  Prerequisiti
 
 1. **Python 3.9+** (consigliato 3.10+).
 2. **LM Studio** aperto con un modello VLM caricato (es. `Qwen3-VL-8B-Instruct` o `qwen2.5-vl-7b-instruct`) e Local Server avviato su porta `1234` (o fallback `1235`), oppure un endpoint remoto compatibile OpenAI.
 
 ---
 
-## 🚀 Installazione Rapida
+##  Installazione Rapida
 
 ```bash
 # 1. Creazione ambiente virtuale
@@ -50,7 +50,7 @@ pip install -r requirements.txt
 
 ---
 
-## 📖 Utilizzo
+## Utilizzo
 
 ### 1. Conversione standard (GFM)
 ```bash
@@ -94,7 +94,7 @@ python pipeline.py --repair output_markdown/
 
 ---
 
-## 📂 Output Generato
+## Output Generato
 
 I file convertiti vengono posizionati in `<output_dir>/<nome_pdf>/`:
 - `<nome_pdf>_estratto.md`: file Markdown formattato finale.
@@ -108,7 +108,7 @@ I file convertiti vengono posizionati in `<output_dir>/<nome_pdf>/`:
 
 ---
 
-## 🧪 Esecuzione dei Test
+## Esecuzione dei Test
 
 I test unitari girano interamente offline senza richiedere un server LM Studio attivo:
 
