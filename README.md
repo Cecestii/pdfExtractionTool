@@ -10,7 +10,7 @@ Supports both standard **GFM** output and **Obsidian**-optimized formatting with
 
 ---
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```text
 Converter/
@@ -25,14 +25,14 @@ Converter/
 
 ---
 
-## ⚙️ Prerequisites
+## Prerequisites
 
 1. **Python 3.9+** (3.10+ recommended).
 2. **LM Studio** running locally with a Vision-Language Model loaded (e.g., `Qwen3-VL-8B-Instruct` or `qwen2.5-vl-7b-instruct`) with the Local Server started on port `1234` (or fallback `1235`), or an OpenAI-compatible remote endpoint.
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ```bash
 # 1. Create a virtual environment
@@ -50,7 +50,7 @@ pip install -r requirements.txt
 
 ---
 
-## 📖 Usage
+## Usage
 
 ### 1. Full Document Conversion (Default GFM)
 ```bash
@@ -94,7 +94,7 @@ python pipeline.py --repair output_markdown/
 
 ---
 
-## 📂 Output Structure
+## Output Structure
 
 Converted outputs are created inside `<output_dir>/<pdf_name>/`:
 - `<pdf_name>_estratto.md`: Final formatted Markdown document.
@@ -108,7 +108,7 @@ Converted outputs are created inside `<output_dir>/<pdf_name>/`:
 
 ---
 
-## 🧪 Running Tests
+## Running Tests
 
 Unit tests run completely offline without an active LM Studio instance or binary dependencies:
 
