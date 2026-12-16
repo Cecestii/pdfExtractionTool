@@ -14,10 +14,13 @@ Supports both standard **GFM** output and **Obsidian**-optimized formatting with
 
 ```text
 Converter/
-├── pipeline.py                 # Unified conversion & repair engine
+├── pipeline.py                 # CLI and conversion scheduling
+├── converter/                  # Configuration, PDF, inference, Markdown and benchmarks
+├── embed_images.py             # Image embedding library and standalone CLI
 ├── requirements.txt            # Minimal Python dependencies
 ├── .gitignore                  # Automated exclusions for outputs, venvs, and cache
 ├── tests/
+│   ├── test_integration.py
 │   └── test_converter.py       # Offline unit test suite
 ├── README.md                   # This guide (English)
 └── README.it.md                # Italian documentation
@@ -73,7 +76,28 @@ Normalize image extensions, repair orphan links, consolidate page ordering, and 
 python pipeline.py --repair output_markdown/
 ```
 
-### 5. CLI Arguments Reference
+### 5. Embedded images and model comparisons
+
+```bash
+python pipeline.py document.pdf --embed-images
+python pipeline.py document.pdf 1 3 --benchmark model-a model-b --reference-dir references
+```
+
+`--embed-images` creates an additional `.embedded.md` with extracted PNGs encoded as base64. The original Markdown remains available. Some viewers block data URIs. Rerun the command to rebuild the copy without querying the model for completed pages.
+
+The benchmark runs VLMs sequentially on identical pages using exact model IDs. To time loading on local LM Studio, start with an installed model that is not already loaded.
+
+```bash
+python pipeline.py document.pdf 1 3 --benchmark qwen3-vl-8b-instruct --reference-dir references --measure-load
+```
+
+- **Timing.** `--measure-load` loads a VLM with a 4096-token context and releases that instance afterwards. `load_seconds` measures the load call. Without this option it is null and the first request may include loading. `request_seconds` includes transport, server queueing and inference. Page time also includes rendering, local processing and retries. Pages per minute exclude explicit loading.
+- **Text.** Provide one Markdown file per page (`1.md`, `2.md`, …). SequenceMatcher compares ordered words and punctuation excluding delimited formulas. Without references, native PDF text is used and math scoring is disabled.
+- **Formulas.** Use single or double dollar signs, or backslash-delimited parentheses or brackets. Spacing and common LaTeX style variants are normalized. The score is twice the number of ordered matches divided by the combined count of expected and detected formulas. Signs and case matter. Algebraically equivalent expressions may score differently.
+
+Find transcripts and `report.json` under `<output_dir>/benchmarks/<document>/run-*/`. Averages include only scorable pages. Check counts and failures. Failed pages result in exit code 1.
+
+### 6. CLI Arguments Reference
 | Argument | Default | Description |
 |---|---|---|
 | `pdf` | positional | Path to the PDF file to convert |
@@ -119,3 +143,5 @@ Unit tests run completely offline without an active LM Studio instance or binary
 ```bash
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+With dependencies installed, integration tests generate a temporary PDF with raster and vector figures and simulate the VLM server.

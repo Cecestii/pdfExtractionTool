@@ -14,10 +14,13 @@ Supporta esportazione in formato standard **GFM** o ottimizzata per **Obsidian**
 
 ```text
 Converter/
-├── pipeline.py                 # Motore unificato di conversione e riparazione
+├── pipeline.py                 # CLI e gestione delle conversioni
+├── converter/                  # Configurazione, PDF, inferenza, Markdown e benchmark
+├── embed_images.py             # Immagini incorporate, anche come comando autonomo
 ├── requirements.txt            # Dipendenze Python minime
 ├── .gitignore                  # Esclusione automatica di output, venv e cache
 ├── tests/
+│   ├── test_integration.py
 │   └── test_converter.py       # Suite di test unitari offline
 ├── README.md                   # Guida in inglese
 └── README.it.md                # Questa guida (Italiano)
@@ -73,7 +76,28 @@ Per normalizzare estensioni immagini, correggere link orfani, riordinare i blocc
 python pipeline.py --repair output_markdown/
 ```
 
-### 5. Tabella dei parametri disponibili
+### 5. Immagini incorporate e confronto tra modelli
+
+```bash
+python pipeline.py documento.pdf --embed-images
+python pipeline.py documento.pdf 1 3 --benchmark modello-a modello-b --reference-dir riferimenti
+```
+
+`--embed-images` crea una copia `.embedded.md` con i PNG estratti in base64. Il Markdown originale resta disponibile. Alcuni lettori bloccano le immagini data URI. Ripetendo il comando puoi rigenerare la copia senza interrogare il modello per le pagine completate.
+
+Il benchmark esegue i VLM in sequenza sulle stesse pagine. Usa gli identificativi esatti del server. Per misurare il caricamento con LM Studio locale, parti da un modello installato e non caricato.
+
+```bash
+python pipeline.py documento.pdf 1 3 --benchmark qwen3-vl-8b-instruct --reference-dir riferimenti --measure-load
+```
+
+- **Tempi.** `--measure-load` carica il VLM con contesto 4096 e libera l’istanza al termine. `load_seconds` misura la chiamata di caricamento. Senza questa opzione il valore è nullo e la prima richiesta può includere il caricamento. `request_seconds` include trasporto, attesa sul server e inferenza. Il tempo pagina include anche rendering, elaborazione locale ed eventuali retry. Le pagine al minuto escludono il caricamento esplicito.
+- **Testo.** Fornisci un Markdown per pagina (`1.md`, `2.md`, …). SequenceMatcher confronta parole e punteggiatura in ordine, escludendo le formule delimitate. Senza riferimenti viene confrontato il testo nativo del PDF e il punteggio matematico resta assente.
+- **Formule.** Usa delimitatori LaTeX con dollari singoli o doppi, parentesi o parentesi quadre precedute da barra inversa. Il confronto normalizza spaziatura e alcune varianti tipografiche. Il punteggio è il doppio delle formule coincidenti in ordine diviso per la somma delle formule attese e trovate. Segni e maiuscole contano. Forme algebricamente equivalenti possono dare punteggi diversi.
+
+Le trascrizioni e `report.json` sono in `<output_dir>/benchmarks/<documento>/run-*/`. Le medie includono solo le pagine valutabili. Controlla i conteggi e gli errori. Il comando restituisce 1 in caso di pagine fallite.
+
+### 6. Tabella dei parametri disponibili
 | Parametro | Default | Descrizione |
 |---|---|---|
 | `pdf` | posizionale | Percorso del file PDF da elaborare |
@@ -119,3 +143,5 @@ I test unitari girano interamente offline senza richiedere un server LM Studio a
 ```bash
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+Con le dipendenze installate, i test di integrazione generano un PDF temporaneo con immagini raster e vettoriali e simulano il server VLM.

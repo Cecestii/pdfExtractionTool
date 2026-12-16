@@ -181,7 +181,7 @@ class TestConverterPipeline(unittest.TestCase):
         ]
 
         cfg = ConversionConfig(retries=2, max_tokens=2000, output_format="gfm")
-        with patch.object(pl, "fitz") as mock_fitz, patch("pipeline.time.sleep") as mock_sleep:
+        with patch("converter.pdf.fitz") as mock_fitz, patch("pipeline.time.sleep") as mock_sleep:
             mock_fitz.Matrix.return_value = "mat"
             result = process_page(fake_doc, 0, self.test_dir, fake_client, cfg)
 
@@ -192,7 +192,7 @@ class TestConverterPipeline(unittest.TestCase):
         self.assertEqual(sent_messages[0]["content"], SYSTEM_PROMPT)
         self.assertEqual(result, "# Equilibrio statico")
 
-    @patch("pipeline.render_full_page_base64", return_value="png")
+    @patch("converter.inference.render_full_page_base64", return_value="png")
     def test_incomplete_pages_are_retried_on_resume_with_figures(self, render):
         doc, client = MagicMock(), MagicMock()
         doc.load_page.return_value.get_text.return_value = ""
@@ -239,6 +239,18 @@ class TestConverterPipeline(unittest.TestCase):
         self.assertNotEqual(first, pl.document_directory(self.test_dir, copy))
         pdf.write_bytes(b"changed")
         self.assertNotEqual(first, pl.document_directory(self.test_dir, pdf))
+
+    @patch("converter.benchmark.urlopen")
+    def test_benchmark_rejects_text_only_models(self, request):
+        from converter.benchmark import validate_local_models
+        request.return_value.__enter__.return_value.read.return_value = (
+            b'{"models":[{"key":"text","capabilities":{"vision":false}},'
+            b'{"key":"vl","capabilities":{"vision":true}}]}'
+        )
+        url = "http://localhost:1235/v1"
+        validate_local_models(url, ["vl"])
+        with self.assertRaisesRegex(ValueError, "VLM"):
+            validate_local_models(url, ["text"])
 
     def test_parse_arguments_defaults_and_custom_flags(self):
         _, args = parse_arguments([
