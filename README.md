@@ -81,7 +81,7 @@ python pipeline.py --repair output_markdown/
 | `--workers`, `-w` | `2` | Number of concurrent worker threads |
 | `--timeout` | `90` | API request timeout in seconds |
 | `--retries` | `2` | Selective automatic retries with Full Jitter exponential backoff |
-| `--max-tokens` | `2500` | Maximum generated tokens per page (flags truncation if reached) |
+| `--max-tokens` | `2500` | Maximum generated tokens per page (increase if truncated) |
 | `--format` | `gfm` | Output markdown dialect: `gfm` or `obsidian` |
 | `--ignore-text` | `""` | Comma-separated custom text patterns to remove from headers/footers |
 | `--repair` | `None` | Repair and normalize existing Markdown / images in a folder |
@@ -96,9 +96,13 @@ python pipeline.py --repair output_markdown/
 
 ## Output Structure
 
-Converted outputs are created inside `<output_dir>/<pdf_name>/`:
+Converted outputs are created inside `<output_dir>/<pdf_name>-<hash>/`:
 - `<pdf_name>_estratto.md`: Final formatted Markdown document.
 - `images/`: High-resolution figures and clustered vector schematics in PNG with persistent SHA-256 deduplication.
+
+The suffix uses the first 24 hexadecimal characters of the PDF SHA-256 digest. Different files with the same name get separate directories. Legacy folders without a hash remain untouched and the first conversion starts from scratch.
+
+Empty responses are retried according to `--retries`. Persistent empty responses and model-reported truncations mark the page as `FAILED` for the next run. Increase `--max-tokens` after truncation.
 
 ### Key Architecture Features
 - **Zero-Copy In-Memory Rendering**: MuPDF scales directly to the target pixel bounds in RAM (`io.BytesIO`), avoiding oversized allocations and unnecessary SSD disk wear.

@@ -89,6 +89,7 @@ class ConversionSession:
     def __init__(self, hash_cache_file: Path | None = None, reset_cache: bool = False):
         self._seen_hashes: set[str] = set()
         self._lock = threading.Lock()
+        self.reuse_images = hash_cache_file is not None and not reset_cache
         self._cache_file = hash_cache_file
         if self._cache_file is not None:
             if reset_cache:
@@ -444,6 +445,10 @@ def is_transient_error(exc: Exception) -> bool:
     return any(k in msg for k in ("timed out", "timeout", "connection", "502", "503", "504", "429", "reset by peer"))
 
 
+class EmptyResponseError(ValueError):
+    """Il modello non ha restituito Markdown utilizzabile."""
+
+
 def process_page(
     doc: fitz.Document,
     page_idx: int,
@@ -457,7 +462,12 @@ def process_page(
     page = doc.load_page(page_idx)
 
     images_dir = book_dir / "images"
-    extracted_imgs = extract_individual_images(page, page_num, images_dir, session)
+    # Una pagina fallita può avere già registrato le figure nella cache globale.
+    extracted_imgs = []
+    if session is not None and session.reuse_images:
+        extracted_imgs = sorted(path.name for path in images_dir.glob(f"pag_{page_num}_fig_*.png"))
+    if not extracted_imgs:
+        extracted_imgs = extract_individual_images(page, page_num, images_dir, session)
     base64_img = render_full_page_base64(page, config.dpi, config.max_dim)
 
     if extracted_imgs:
@@ -516,9 +526,16 @@ def process_page(
                 max_tokens=config.max_tokens,
                 timeout=config.timeout,
             )
+            if not response.choices:
+                raise EmptyResponseError("Nessuna risposta dal modello")
             choice = response.choices[0]
+            if getattr(choice, "finish_reason", None) == "length":
+                raise ValueError("Risposta troncata. Aumenta --max-tokens e riprova.")
             raw_md = choice.message.content or ""
             clean_md = clean_markdown_fences(raw_md)
+
+            if not clean_md:
+                raise EmptyResponseError("Risposta vuota dopo la pulizia del Markdown")
 
             missing_imgs = [fn for fn in extracted_imgs if f"images/{fn}" not in clean_md]
             if missing_imgs:
@@ -529,19 +546,16 @@ def process_page(
             if config.output_format == "obsidian":
                 clean_md = convert_to_obsidian_callouts(clean_md)
 
-            if getattr(choice, "finish_reason", None) == "length":
-                clean_md += "\n\n<!-- [WARNING: OUTPUT TRUNCATED - increase --max-tokens] -->"
-
             return clean_md
         except Exception as e:
             last_error = e
-            if attempt < config.retries and is_transient_error(e):
+            if attempt < config.retries and (isinstance(e, EmptyResponseError) or is_transient_error(e)):
                 cap = min(30.0, (2 ** attempt) + random.uniform(0.0, 1.0))
                 time.sleep(random.uniform(0.5, max(0.5, cap)))
             else:
                 raise last_error
 
-    return f"> **[ERRORE ELABORAZIONE PAGINA {page_num}]**: {last_error}"
+    raise ValueError("--retries deve essere non negativo")
 
 
 def worker_task(
@@ -659,6 +673,15 @@ def _write_page_record(md_out, page_num: int, is_success: bool, content: str) ->
         pass
 
 
+def document_directory(output_dir: Path, pdf_path: Path) -> Path:
+    """Isola la ripresa per contenuto senza caricare tutto il PDF in memoria."""
+    digest = hashlib.sha256()
+    with pdf_path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return output_dir / f"{pdf_path.stem}-{digest.hexdigest()[:24]}"
+
+
 def main():
     parser, args = parse_arguments()
 
@@ -724,7 +747,7 @@ def main():
     )
 
     book_folder_name = pdf_path.stem
-    book_dir = Path(args.output_dir) / book_folder_name
+    book_dir = document_directory(Path(args.output_dir), pdf_path)
     book_dir.mkdir(parents=True, exist_ok=True)
     out_file = book_dir / f"{book_folder_name}_estratto.md"
 

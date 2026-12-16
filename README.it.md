@@ -81,7 +81,7 @@ python pipeline.py --repair output_markdown/
 | `--workers`, `-w` | `2` | Numero di thread paralleli per le chiamate VLM |
 | `--timeout` | `90` | Timeout in secondi per singola richiesta API |
 | `--retries` | `2` | Tentativi selettivi su errore transitorio con backoff esponenziale (Full Jitter) |
-| `--max-tokens` | `2500` | Limite massimo di token generati per pagina (segnala eventuali troncamenti) |
+| `--max-tokens` | `2500` | Limite massimo di token generati per pagina (aumentare in caso di troncamento) |
 | `--format` | `gfm` | Formato di output Markdown: `gfm` o `obsidian` |
 | `--ignore-text` | `""` | Testi addizionali separati da virgola da filtrare nei footer |
 | `--repair` | `None` | Ripara e normalizza file Markdown ed estensioni immagini in una cartella |
@@ -96,9 +96,13 @@ python pipeline.py --repair output_markdown/
 
 ## Output Generato
 
-I file convertiti vengono posizionati in `<output_dir>/<nome_pdf>/`:
+I file convertiti vengono posizionati in `<output_dir>/<nome_pdf>-<hash>/`:
 - `<nome_pdf>_estratto.md`: file Markdown formattato finale.
 - `images/`: figure e schemi vettoriali estratti in formato PNG con deduplica SHA-256 persistente.
+
+Il suffisso usa i primi 24 caratteri esadecimali dello SHA-256 del PDF. File omonimi con contenuti diversi hanno cartelle separate. Le vecchie cartelle senza hash restano intatte e la prima conversione riparte da zero.
+
+Le risposte vuote vengono ritentate secondo `--retries`. Se restano vuote o il modello segnala un troncamento, la pagina viene marcata `FAILED` e riprovata al prossimo avvio. In caso di troncamento aumenta `--max-tokens`.
 
 ### Caratteristiche Architetturali Principali
 - **Rendering Zero-Copy in RAM**: MuPDF calcola la scala target direttamente prima della rasterizzazione in memoria, eliminando allocazioni superflue e usura SSD.

@@ -149,7 +149,7 @@ class TestConverterPipeline(unittest.TestCase):
         self.assertFalse(is_transient_error(FakeHTTPError(400)))
         self.assertFalse(is_transient_error(ValueError("invalid argument")))
 
-    def test_process_page_selective_retry_kv_cache_and_truncation_warning(self):
+    def test_process_page_selective_retry_kv_cache_and_empty_retry(self):
         fake_doc = MagicMock()
         fake_page = MagicMock()
         fake_page.rect.width = 960.0
@@ -167,13 +167,16 @@ class TestConverterPipeline(unittest.TestCase):
 
         fake_choice = MagicMock()
         fake_choice.message.content = "# Equilibrio statico"
-        fake_choice.finish_reason = "length"
+        fake_choice.finish_reason = "stop"
+        empty = MagicMock()
+        empty.choices = []
         fake_response = MagicMock()
         fake_response.choices = [fake_choice]
 
         fake_client = MagicMock()
         fake_client.chat.completions.create.side_effect = [
             TransientConnError("temporary overload"),
+            empty,
             fake_response,
         ]
 
@@ -182,13 +185,60 @@ class TestConverterPipeline(unittest.TestCase):
             mock_fitz.Matrix.return_value = "mat"
             result = process_page(fake_doc, 0, self.test_dir, fake_client, cfg)
 
-        self.assertEqual(fake_client.chat.completions.create.call_count, 2)
-        mock_sleep.assert_called_once()
+        self.assertEqual(fake_client.chat.completions.create.call_count, 3)
+        self.assertEqual(mock_sleep.call_count, 2)
         # Verifica che SYSTEM_PROMPT resti invariato per il KV Prefix Caching
         sent_messages = fake_client.chat.completions.create.call_args.kwargs["messages"]
         self.assertEqual(sent_messages[0]["content"], SYSTEM_PROMPT)
-        # Verifica warning di troncamento
-        self.assertIn("OUTPUT TRUNCATED", result)
+        self.assertEqual(result, "# Equilibrio statico")
+
+    @patch("pipeline.render_full_page_base64", return_value="png")
+    def test_incomplete_pages_are_retried_on_resume_with_figures(self, render):
+        doc, client = MagicMock(), MagicMock()
+        doc.load_page.return_value.get_text.return_value = ""
+        create = client.chat.completions.create
+        choice = MagicMock()
+        create.return_value.choices = [choice]
+        images = self.test_dir / "images"
+        images.mkdir()
+        (images / "pag_1_fig_1.png").touch()
+        session = ConversionSession(self.test_dir / ".seen_hashes")
+        cfg = ConversionConfig(retries=0)
+        output = self.test_dir / "result.md"
+        for content, reason, message in [
+            (None, "stop", "vuota"), ("  ", "stop", "vuota"),
+            ("<think>idea</think>", "stop", "vuota"),
+            ("parziale", "length", "--max-tokens"),
+        ]:
+            with self.subTest(content=content):
+                choice.message.content, choice.finish_reason = content, reason
+                with self.assertRaisesRegex(ValueError, message) as error:
+                    process_page(doc, 0, self.test_dir, client, cfg, session)
+                with output.open("a") as out:
+                    pl._write_page_record(out, 1, False, str(error.exception))
+                self.assertEqual(get_processed_pages(output), set())
+        choice.message.content, choice.finish_reason = "Completa", "stop"
+        result = process_page(doc, 0, self.test_dir, client, cfg, session)
+        self.assertIn("images/pag_1_fig_1.png", result)
+        with output.open("a") as out:
+            pl._write_page_record(out, 1, True, result)
+        consolidate_markdown_pages(output)
+        self.assertEqual(get_processed_pages(output), {1})
+        self.assertNotIn("FAILED", output.read_text())
+
+    def test_document_directory_isolates_same_name_and_changed_content(self):
+        pdf = self.test_dir / "slides.pdf"
+        copy = self.test_dir / "other" / pdf.name
+        copy.parent.mkdir()
+        pdf.write_bytes(b"first")
+        copy.write_bytes(pdf.read_bytes())
+        first = pl.document_directory(self.test_dir, pdf)
+        self.assertNotEqual(first, self.test_dir / pdf.stem)
+        self.assertEqual(first, pl.document_directory(self.test_dir, copy))
+        copy.write_bytes(b"second")
+        self.assertNotEqual(first, pl.document_directory(self.test_dir, copy))
+        pdf.write_bytes(b"changed")
+        self.assertNotEqual(first, pl.document_directory(self.test_dir, pdf))
 
     def test_parse_arguments_defaults_and_custom_flags(self):
         _, args = parse_arguments([
